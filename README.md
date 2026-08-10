@@ -50,6 +50,7 @@ Cards can be dragged between lanes as well — both the lane and column frontmat
 - Create from the "+ New task" button at the top of the board, or "+ Add card" in each column
 - Values auto-detected from the frontmatter of existing tasks are shown as suggestions
 - You can also type a brand-new value to set a new property value on the spot
+- Fields whose Obsidian property type is Date or Date & time get a native calendar picker instead of a text box, and the value is written in Obsidian's own format (`YYYY-MM-DD` / `YYYY-MM-DDTHH:mm:ss`). Untyped fields whose existing values all look like dates get the picker too
 - A Markdown note with frontmatter is created in the configured folder
 
 ### Card deletion
