@@ -189,6 +189,92 @@ export function buildFrontmatter(props: {
   return lines.join("\n");
 }
 
+// ============================================================
+// Date / date & time properties
+// ============================================================
+
+/** Obsidian property types that get a native picker instead of a text box. */
+export type DatePropertyKind = "date" | "datetime";
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATETIME_RE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?$/;
+
+/**
+ * Guess whether a field holds dates from the values already in the vault.
+ * Only used as a fallback when Obsidian has no property type assigned to the
+ * field: every non-empty value must look like a date (or date & time), so a
+ * field holding any free text keeps its plain text input. Returns null when
+ * there is nothing to go on.
+ */
+export function inferDatePropertyKind(
+  values: string[]
+): DatePropertyKind | null {
+  let seen = 0;
+  let hasTime = false;
+  for (const raw of values) {
+    const v = (raw ?? "").trim();
+    if (!v || v === "Invalid date") continue;
+    seen++;
+    if (DATETIME_RE.test(v)) hasTime = true;
+    else if (!DATE_RE.test(v)) return null;
+  }
+  if (seen === 0) return null;
+  return hasTime ? "datetime" : "date";
+}
+
+/**
+ * Decide whether a field should offer a native date picker.
+ * Obsidian's own property type wins; a field typed as anything else (text,
+ * number, checkbox, ...) always keeps its plain text input. Untyped fields
+ * fall back to what their existing values look like, so date fields work
+ * without asking the user to assign a type first.
+ */
+export function pickDatePropertyKind(
+  assignedType: string | null,
+  existingValues: string[]
+): DatePropertyKind | null {
+  if (assignedType === "date") return "date";
+  if (assignedType === "datetime") return "datetime";
+  if (assignedType) return null;
+  return inferDatePropertyKind(existingValues);
+}
+
+/**
+ * Convert a frontmatter value into the format a native `date` /
+ * `datetime-local` input accepts. Returns "" when the value cannot be
+ * represented (the input would silently drop it anyway).
+ */
+export function toDateInputValue(
+  value: string,
+  kind: DatePropertyKind
+): string {
+  const v = (value ?? "").trim();
+  if (!v) return "";
+  const dt = v.match(DATETIME_RE);
+  if (kind === "date") {
+    if (DATE_RE.test(v)) return v;
+    return dt ? dt[1] : "";
+  }
+  if (dt) return `${dt[1]}T${dt[2]}`;
+  return DATE_RE.test(v) ? `${v}T00:00` : "";
+}
+
+/**
+ * Convert a native date input value back to the frontmatter format Obsidian
+ * itself writes: `YYYY-MM-DD` for date, `YYYY-MM-DDTHH:mm:ss` for date & time.
+ */
+export function fromDateInputValue(
+  value: string,
+  kind: DatePropertyKind
+): string {
+  const v = (value ?? "").trim();
+  if (!v) return "";
+  if (kind === "date") return DATE_RE.test(v) ? v : v.slice(0, 10);
+  const dt = v.match(DATETIME_RE);
+  if (dt) return `${dt[1]}T${dt[2]}${dt[3] ?? ":00"}`;
+  return DATE_RE.test(v) ? `${v}T00:00:00` : v;
+}
+
 /**
  * Collect all unique frontmatter field names from a file map.
  */

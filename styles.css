@@ -901,3 +901,8 @@ body.nk-resizing-row * {
 .nk-modal h3 {
   margin: 0 0 16px 0;
 }
+
+/* Native date / date & time picker in the create form */
+.nk-modal .nk-date-input {
+  min-width: 180px;
+}

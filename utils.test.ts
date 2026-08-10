@@ -13,6 +13,10 @@ import {
   resolveAllColumns,
   isColumnHidden,
   buildSampleTaskContent,
+  inferDatePropertyKind,
+  pickDatePropertyKind,
+  toDateInputValue,
+  fromDateInputValue,
 } from "./utils";
 
 // ============================================================
@@ -726,5 +730,112 @@ describe("buildSampleTaskContent", () => {
     const content = buildSampleTaskContent(sample, opts);
     expect(content).toContain("# 1. カードを動かしてみる");
     expect(content).toContain("これはサンプルカードです。");
+  });
+});
+
+// ============================================================
+// inferDatePropertyKind
+// ============================================================
+
+describe("inferDatePropertyKind", () => {
+  it("すべてYYYY-MM-DDならdate", () => {
+    expect(inferDatePropertyKind(["2026-08-10", "2026-01-01"])).toBe("date");
+  });
+
+  it("時刻付きの値が混ざるとdatetime", () => {
+    expect(inferDatePropertyKind(["2026-08-10", "2026-08-10T09:30"])).toBe(
+      "datetime"
+    );
+  });
+
+  it("秒付き・スペース区切りも日時として扱う", () => {
+    expect(inferDatePropertyKind(["2026-08-10 09:30:00"])).toBe("datetime");
+  });
+
+  it("日付以外の値が1つでもあればnull", () => {
+    expect(inferDatePropertyKind(["2026-08-10", "来週"])).toBeNull();
+  });
+
+  it("空・Invalid dateは判定から除外する", () => {
+    expect(
+      inferDatePropertyKind(["", "  ", "Invalid date", "2026-08-10"])
+    ).toBe("date");
+  });
+
+  it("有効な値が1つもなければnull", () => {
+    expect(inferDatePropertyKind([])).toBeNull();
+    expect(inferDatePropertyKind(["", "Invalid date"])).toBeNull();
+  });
+});
+
+// ============================================================
+// toDateInputValue / fromDateInputValue
+// ============================================================
+
+describe("toDateInputValue", () => {
+  it("date型は日付部分だけを返す", () => {
+    expect(toDateInputValue("2026-08-10", "date")).toBe("2026-08-10");
+    expect(toDateInputValue("2026-08-10T09:30:00", "date")).toBe("2026-08-10");
+  });
+
+  it("datetime型は分までのローカル日時形式にする", () => {
+    expect(toDateInputValue("2026-08-10T09:30:00", "datetime")).toBe(
+      "2026-08-10T09:30"
+    );
+    expect(toDateInputValue("2026-08-10 09:30", "datetime")).toBe(
+      "2026-08-10T09:30"
+    );
+  });
+
+  it("datetime型に日付だけ渡すと0時を補う", () => {
+    expect(toDateInputValue("2026-08-10", "datetime")).toBe("2026-08-10T00:00");
+  });
+
+  it("表現できない値は空文字", () => {
+    expect(toDateInputValue("来週", "date")).toBe("");
+    expect(toDateInputValue("", "datetime")).toBe("");
+  });
+});
+
+describe("fromDateInputValue", () => {
+  it("date型はそのまま", () => {
+    expect(fromDateInputValue("2026-08-10", "date")).toBe("2026-08-10");
+  });
+
+  it("datetime型は秒を補ってObsidianの書式に揃える", () => {
+    expect(fromDateInputValue("2026-08-10T09:30", "datetime")).toBe(
+      "2026-08-10T09:30:00"
+    );
+    expect(fromDateInputValue("2026-08-10T09:30:15", "datetime")).toBe(
+      "2026-08-10T09:30:15"
+    );
+  });
+
+  it("空文字は空文字のまま", () => {
+    expect(fromDateInputValue("", "date")).toBe("");
+    expect(fromDateInputValue("", "datetime")).toBe("");
+  });
+});
+
+// ============================================================
+// pickDatePropertyKind
+// ============================================================
+
+describe("pickDatePropertyKind", () => {
+  it("Obsidianのプロパティタイプdate/datetimeをそのまま採用する", () => {
+    expect(pickDatePropertyKind("date", ["自由入力"])).toBe("date");
+    expect(pickDatePropertyKind("datetime", ["自由入力"])).toBe("datetime");
+  });
+
+  it("date/datetime以外の型が付いていればピッカーにしない", () => {
+    expect(pickDatePropertyKind("text", ["2026-08-10"])).toBeNull();
+    expect(pickDatePropertyKind("number", ["2026-08-10"])).toBeNull();
+  });
+
+  it("型未設定なら既存値から推定する", () => {
+    expect(pickDatePropertyKind(null, ["2026-08-10"])).toBe("date");
+    expect(pickDatePropertyKind(null, ["2026-08-10T09:30"])).toBe("datetime");
+    expect(pickDatePropertyKind(null, ["未着手", "進行中"])).toBeNull();
+    expect(pickDatePropertyKind(null, [])).toBeNull();
   });
 });

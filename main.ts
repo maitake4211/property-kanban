@@ -34,6 +34,10 @@ import {
   resolveAllColumns as resolveAllColumnsFn,
   isColumnHidden as isColumnHiddenFn,
   buildSampleTaskContent,
+  DatePropertyKind,
+  pickDatePropertyKind,
+  toDateInputValue,
+  fromDateInputValue,
 } from "./utils";
 
 // ============================================================
@@ -1622,6 +1626,45 @@ class DeleteConfirmModal extends Modal {
 // Card Create Modal
 // ============================================================
 
+/**
+ * The property type Obsidian has assigned to a frontmatter field
+ * ("text" | "number" | "date" | "datetime" | ...), or null when the field is
+ * untyped. `metadataTypeManager` is not part of the public API, so every
+ * access is guarded and simply reports "unknown" if the shape ever changes.
+ */
+function getAssignedPropertyType(app: App, field: string): string | null {
+  if (!field) return null;
+  const manager = (
+    app as unknown as {
+      metadataTypeManager?: {
+        getAssignedType?: (name: string) => string | null;
+        properties?: Record<string, { type?: string } | undefined>;
+      };
+    }
+  ).metadataTypeManager;
+  if (!manager) return null;
+  try {
+    const assigned = manager.getAssignedType?.(field);
+    if (typeof assigned === "string" && assigned) return assigned;
+    const info = manager.properties?.[field.toLowerCase()];
+    return typeof info?.type === "string" && info.type ? info.type : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Decide whether a create-form field should offer a native date picker. */
+function resolveDatePropertyKind(
+  app: App,
+  field: string,
+  existingValues: string[]
+): DatePropertyKind | null {
+  return pickDatePropertyKind(
+    getAssignedPropertyType(app, field),
+    existingValues
+  );
+}
+
 class CardCreateModal extends Modal {
   plugin: PropertyKanbanPlugin;
   onDone: () => void;
@@ -1630,7 +1673,11 @@ class CardCreateModal extends Modal {
 
   private titleInput = "";
   private fieldValues: Record<string, string> = {};
-  private fields: { field: string; label: string }[] = [];
+  private fields: {
+    field: string;
+    label: string;
+    dateKind?: DatePropertyKind | null;
+  }[] = [];
   private selectedParent: TFile | null;
 
   constructor(
@@ -1702,8 +1749,32 @@ class CardCreateModal extends Modal {
       pushField(field);
     }
 
-    for (const { field, label } of fields) {
+    for (const entry of fields) {
+      const { field, label } = entry;
       const existingValues = this.getFieldValues(field);
+      const defaultValue = this.defaultFieldValues[field] ?? "";
+
+      // Date / date & time properties get the browser's native picker so the
+      // value is always in the format Obsidian expects.
+      const dateKind = resolveDatePropertyKind(this.app, field, existingValues);
+      const presetDate = dateKind ? toDateInputValue(defaultValue, dateKind) : "";
+      // A pre-filled value the picker cannot represent (e.g. a column value
+      // that isn't a date) falls back to the text input, so nothing is lost.
+      if (dateKind && (!defaultValue || presetDate)) {
+        entry.dateKind = dateKind;
+        new Setting(contentEl).setName(label).addText((text) => {
+          text.inputEl.type = dateKind === "datetime" ? "datetime-local" : "date";
+          text.inputEl.addClass("nk-date-input");
+          if (presetDate) {
+            text.setValue(presetDate);
+            this.fieldValues[field] = fromDateInputValue(presetDate, dateKind);
+          }
+          text.onChange((v) => {
+            this.fieldValues[field] = fromDateInputValue(v, dateKind);
+          });
+        });
+        continue;
+      }
 
       // Text input with type-ahead over existing values, so users can pick
       // a known value or type a brand-new one.
@@ -1713,9 +1784,9 @@ class CardCreateModal extends Modal {
             ? t("modal.valuePlaceholderExisting")
             : t("modal.valuePlaceholderNew", { field })
         );
-        if (this.defaultFieldValues[field]) {
-          text.setValue(this.defaultFieldValues[field]);
-          this.fieldValues[field] = this.defaultFieldValues[field];
+        if (defaultValue) {
+          text.setValue(defaultValue);
+          this.fieldValues[field] = defaultValue;
         }
         text.onChange((v) => {
           this.fieldValues[field] = v;
@@ -1793,9 +1864,15 @@ class CardCreateModal extends Modal {
     // written (as empty properties) so the card carries the configured
     // display properties from the start.
     const lines: string[] = ["---"];
-    for (const { field } of this.fields) {
+    for (const { field, dateKind } of this.fields) {
       const val = this.fieldValues[field] ?? "";
-      lines.push(val ? `${field}: ${quoteIfNeeded(val)}` : `${field}:`);
+      if (!val) {
+        lines.push(`${field}:`);
+        continue;
+      }
+      // Date values come straight from the picker and are written bare, the
+      // way Obsidian serializes date / date & time properties.
+      lines.push(`${field}: ${dateKind ? val : quoteIfNeeded(val)}`);
     }
     // Parent link is applied after creation (keeps the parent's children
     // list in sync). Optionally emit an empty parent field as a placeholder.
